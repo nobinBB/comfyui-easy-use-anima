@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { app } from "../../../scripts/app.js";
+import {
+    resizeNode,
+    runAfterWidgetMount,
+    setWidgetVisible,
+} from "./nodes2_compat.js";
 
 const NODE_NAME = "easy animaDynamicTextHub";
 const MAX_TEXT_INPUTS = 20;
 const TEXTBOX_HEIGHT = 110;
 const TEXT_NAME_PATTERN = /^text_(\d+)$/;
+const TEXT_INPUT_TYPE = "STRING";
+const INACTIVE_TEXT_INPUT_TYPE = "__EASY_ANIMA_INACTIVE_TEXT__";
+const LEGACY_INPUT_SLOT_MIN_GAP = 24;
 const MODE_LINE_BY_LINE = "line_by_line";
 const MODE_JOIN_WITH_DELIMITER = "join_with_delimiter";
 const SUPPORTED_MODES = new Set([
@@ -16,14 +24,6 @@ const SUPPORTED_MODES = new Set([
 function clampCount(value) {
     const parsed = Math.round(Number(value) || 1);
     return Math.max(1, Math.min(MAX_TEXT_INPUTS, parsed));
-}
-
-function resizeNode(node) {
-    const computed = node.computeSize?.() || [360, 240];
-    const currentWidth = Number(node.size?.[0]) || 360;
-    node.setSize?.([Math.max(360, currentWidth, computed[0]), computed[1]]);
-    node.updateConnectionsPos?.();
-    node.setDirtyCanvas?.(true, true);
 }
 
 function setTextboxElementStyle(widget, visible) {
@@ -41,103 +41,114 @@ function setTextboxElementStyle(widget, visible) {
     element.style.overflowY = "auto";
 }
 
-function prepareTextboxWidget(widget) {
-    if (widget.__dynamicTextTextbox) return;
-    widget.__dynamicTextTextbox = true;
+function restoreLegacyTextInputSlots(node) {
+    // Older releases physically removed inputs above `count`, so workflows
+    // saved by those releases contain only the active text slots. Restore the
+    // missing slots once when loading; from this point on their objects remain
+    // stable for both legacy LiteGraph and Nodes 2.0.
+    for (let index = 1; index <= MAX_TEXT_INPUTS; index++) {
+        const name = `text_${index}`;
+        if (node.inputs?.some((input) => input.name === name)) continue;
 
-    widget.computeSize = function (width) {
-        return this.hidden ? [Number(width) || 0, 0] : [Number(width) || 320, TEXTBOX_HEIGHT];
-    };
-
-    // ComfyUI's current Vue/LiteGraph layout reads this API for DOM widgets.
-    // Keeping computeSize above also supports older frontend releases.
-    widget.computeLayoutSize = function () {
-        const height = this.hidden ? 0 : TEXTBOX_HEIGHT;
-        return { minHeight: height, maxHeight: height, minWidth: 0 };
-    };
-}
-
-function setWidgetVisible(widget, visible) {
-    prepareTextboxWidget(widget);
-    widget.hidden = !visible;
-    widget.options ||= {};
-    widget.options.noDraw = !visible;
-    widget.computedHeight = visible ? TEXTBOX_HEIGHT : 0;
-    setTextboxElementStyle(widget, visible);
-}
-
-function addTextInputSlot(node, template, widget) {
-    const {
-        name,
-        type,
-        link,
-        pos,
-        boundingRect,
-        ...options
-    } = template;
-    const input = node.addInput(name, type, options);
-    input.widget ||= { name };
-    // The current frontend keeps a weak reference from widget input slots to
-    // their widget. Reconnect it when a slot is restored after count grows.
-    if ("_widget" in input) input._widget = widget;
-    return input;
+        const input = node.addInput(name, TEXT_INPUT_TYPE, { widget: { name } });
+        input.widget ||= { name };
+        if ("_widget" in input) input._widget = node.__dynamicTextWidgets[index - 1];
+    }
 }
 
 function syncTextInputSlots(node, count) {
     const templates = node.__dynamicTextInputTemplates;
-
-    // Removing the inactive slots also removes their hit targets. Merely
-    // hiding their textareas leaves connectable circles below the node.
-    for (let index = MAX_TEXT_INPUTS; index > count; index--) {
+    for (let index = 1; index <= MAX_TEXT_INPUTS; index++) {
         const name = `text_${index}`;
         const inputIndex = node.inputs.findIndex((input) => input.name === name);
-        if (inputIndex >= 0) node.removeInput(inputIndex);
-    }
-
-    for (let index = 1; index <= count; index++) {
-        const name = `text_${index}`;
-        if (node.inputs.some((input) => input.name === name)) continue;
-
+        if (inputIndex < 0) continue;
+        const input = node.inputs[inputIndex];
         const template = templates.get(name);
         if (!template) continue;
-        // Keep addInput's append position. Moving the slot afterward leaves
-        // ComfyUI's index-keyed Vue layout cache pointing at the old index,
-        // which makes the connection circle drift to a different textbox.
-        // Widget input slots are positioned by widget.name, so array order is
-        // not required to match the visual textbox order.
-        addTextInputSlot(node, template, node.__dynamicTextWidgets[index - 1]);
+
+        // Nodes 2.0 measures and caches slots by their array index. Keep every
+        // input object at its original index instead of removeInput/addInput,
+        // otherwise the DOM dot and canvas link endpoint can drift apart.
+        input.widget ||= { name };
+        if ("_widget" in input) {
+            input._widget = node.__dynamicTextWidgets[index - 1];
+        }
+
+        if (index <= count) {
+            input.type = template.type;
+        } else {
+            node.disconnectInput?.(inputIndex);
+            // Hidden widget slots are not rendered by Nodes 2.0. Giving the
+            // legacy slot an incompatible type also prevents it appearing as
+            // a valid drop target when a STRING link is dragged nearby.
+            input.type = INACTIVE_TEXT_INPUT_TYPE;
+        }
     }
 }
 
-function prepareHideableControl(widget) {
-    if (widget.__dynamicTextHideableControl) return;
-    widget.__dynamicTextHideableControl = true;
-    widget.__dynamicTextOriginalType = widget.type;
-    widget.__dynamicTextOriginalComputeSize = widget.computeSize;
-    widget.__dynamicTextOriginalComputeLayoutSize = widget.computeLayoutSize;
-}
+function positionLegacyTextInputSlots(node, count) {
+    // Legacy LiteGraph draws a widget-backed input from input.pos, but recent
+    // frontend builds terminate the link itself at the node's left edge.  The
+    // default widget layout keeps the socket half a slot row inside the node
+    // (x = 10), which becomes a very large visible gap at high canvas zoom.
+    // Keep the y coordinate calculated by ComfyUI and move only the socket's
+    // x coordinate to the same left edge used by the link renderer.
+    const activeInputs = Array.from({ length: count }, (_, index) => (
+        node.inputs?.find((slot) => slot.name === `text_${index + 1}`)
+    )).filter((input) => Array.isArray(input?.pos));
 
-function setControlVisible(widget, visible) {
-    if (!widget) return;
-    prepareHideableControl(widget);
-    widget.hidden = !visible;
-    widget.options ||= {};
-    widget.options.noDraw = !visible;
+    for (const input of activeInputs) input.pos[0] = 0;
 
-    if (visible) {
-        widget.type = widget.__dynamicTextOriginalType;
-        widget.computeSize = widget.__dynamicTextOriginalComputeSize;
-        widget.computeLayoutSize = widget.__dynamicTextOriginalComputeLayoutSize;
-        delete widget.computedHeight;
-    } else {
-        widget.type = "easy-anima-hidden";
-        widget.computeSize = () => [0, -4];
-        widget.computeLayoutSize = () => ({ minHeight: 0, maxHeight: 0, minWidth: 0 });
-        widget.computedHeight = 0;
+    // Keep later, visible textbox slots at ComfyUI's calculated position.
+    // If connected earlier widgets collapse onto them, walk backwards and
+    // move only those earlier slots upward. This keeps text_1..text_N in order
+    // when count grows or shrinks instead of moving them beside the controls.
+    for (let index = activeInputs.length - 2; index >= 0; index--) {
+        const latestAllowedY = (
+            activeInputs[index + 1].pos[1] - LEGACY_INPUT_SLOT_MIN_GAP
+        );
+        activeInputs[index].pos[1] = Math.min(
+            activeInputs[index].pos[1],
+            latestAllowedY,
+        );
     }
 
-    const element = widget.inputEl || widget.input || widget.element;
-    if (element?.style) element.style.display = visible ? "" : "none";
+    // Current LiteGraph draws NodeSlot from boundingRect, not directly from
+    // input.pos. Re-measure every moved slot or the visible green circles stay
+    // stacked at their old position even though link hit-testing has moved.
+    for (const input of activeInputs) {
+        const inputIndex = node.inputs.indexOf(input);
+        if (inputIndex >= 0) node._measureSlot?.(input, inputIndex, true);
+    }
+
+}
+
+function alignLegacyTextInputSlots(node, count) {
+    positionLegacyTextInputSlots(node, count);
+    node.updateConnectionsPos?.();
+    node.setDirtyCanvas?.(true, true);
+    node.graph?.setDirtyCanvas?.(true, true);
+}
+
+function keepLegacyTextInputSlotsSpaced(node) {
+    if (node.__dynamicTextHubArrangeWrapped || typeof node.arrange !== "function") return;
+    node.__dynamicTextHubArrangeWrapped = true;
+
+    const originalArrange = node.arrange;
+    node.arrange = function () {
+        const result = originalArrange.apply(this, arguments);
+        const count = clampCount(this.__dynamicTextCountWidget?.value);
+        // LiteGraph can call arrange again after our resize callback. Apply the
+        // spacing after every native arrange so connected inputs cannot
+        // collapse back into the overlapping figure-eight shown in legacy UI.
+        positionLegacyTextInputSlots(this, count);
+        return result;
+    };
+}
+
+function resizeDynamicTextHub(node, count) {
+    resizeNode(node, 360, 240);
+    alignLegacyTextInputSlots(node, count);
 }
 
 function scheduleDynamicTextHubSetup(node) {
@@ -162,7 +173,14 @@ function setupDynamicTextHub(node) {
     const countWidget = (node.widgets || []).find((widget) => widget.name === "count");
     const modeWidget = (node.widgets || []).find((widget) => widget.name === "mode");
     const delimiterWidget = (node.widgets || []).find((widget) => widget.name === "delimiter");
-    const outputTemplates = [...(node.outputs || [])];
+    const existingOutputs = [...(node.outputs || [])];
+    const outputTemplates = ["text_all", ...Array.from(
+        { length: MAX_TEXT_INPUTS },
+        (_, index) => `text_${index + 1}`,
+    )].map((name) => (
+        existingOutputs.find((output) => output.name === name)
+        || { name, type: TEXT_INPUT_TYPE }
+    ));
     const textInputTemplates = (node.inputs || [])
         .filter((input) => TEXT_NAME_PATTERN.test(input.name));
 
@@ -171,7 +189,7 @@ function setupDynamicTextHub(node) {
         || !countWidget
         || !modeWidget
         || !delimiterWidget
-        || textInputTemplates.length !== MAX_TEXT_INPUTS
+        || textInputTemplates.length < 1
     ) return;
 
     node.__dynamicTextHubReady = true;
@@ -181,18 +199,24 @@ function setupDynamicTextHub(node) {
     node.__dynamicTextDelimiterWidget = delimiterWidget;
     node.__dynamicTextOutputs = outputTemplates;
     node.__dynamicTextInputTemplates = new Map(
-        textInputTemplates.map((input) => [input.name, input]),
+        Array.from(
+            { length: MAX_TEXT_INPUTS },
+            (_, index) => [`text_${index + 1}`, { type: TEXT_INPUT_TYPE }],
+        ),
     );
+    restoreLegacyTextInputSlots(node);
+    keepLegacyTextInputSlotsSpaced(node);
 
     node.__applyDynamicTextMode = (mode) => {
         const normalizedMode = SUPPORTED_MODES.has(mode) ? mode : MODE_LINE_BY_LINE;
         const showDelimiter = normalizedMode === MODE_JOIN_WITH_DELIMITER;
         modeWidget.value = normalizedMode;
-        setControlVisible(delimiterWidget, showDelimiter);
-        resizeNode(node);
-        requestAnimationFrame(() => {
-            setControlVisible(delimiterWidget, showDelimiter);
-            resizeNode(node);
+        setWidgetVisible(delimiterWidget, showDelimiter);
+        const count = clampCount(countWidget.value);
+        resizeDynamicTextHub(node, count);
+        runAfterWidgetMount(() => {
+            setWidgetVisible(delimiterWidget, showDelimiter);
+            resizeDynamicTextHub(node, count);
         });
     };
 
@@ -207,7 +231,11 @@ function setupDynamicTextHub(node) {
         }
 
         countWidget.value = count;
-        textWidgets.forEach((widget, index) => setWidgetVisible(widget, index < count));
+        textWidgets.forEach((widget, index) => {
+            const visible = index < count;
+            setWidgetVisible(widget, visible, TEXTBOX_HEIGHT);
+            setTextboxElementStyle(widget, visible);
+        });
         syncTextInputSlots(node, count);
 
         // Use LiteGraph's slot methods instead of assigning node.outputs.
@@ -221,14 +249,14 @@ function setupDynamicTextHub(node) {
             const { name, type, links, ...options } = template;
             node.addOutput(name, type, options);
         }
-        resizeNode(node);
+        resizeDynamicTextHub(node, count);
         // DOM textareas are attached after node creation. Re-apply their
         // dimensions once the frontend has mounted them, then resize again.
-        requestAnimationFrame(() => {
+        runAfterWidgetMount(() => {
             textWidgets.forEach((widget, index) => {
                 setTextboxElementStyle(widget, index < count);
             });
-            resizeNode(node);
+            resizeDynamicTextHub(node, count);
         });
     };
 
@@ -282,6 +310,8 @@ app.registerExtension({
                 if (!node.__dynamicTextHubReady) setupDynamicTextHub(node);
                 if (!node.__dynamicTextHubReady) return;
 
+                restoreLegacyTextInputSlots(node);
+
                 // Preserve serialized output objects so existing links survive
                 // workflow reload before the dynamic list is trimmed again.
                 for (const output of node.outputs || []) {
@@ -290,12 +320,6 @@ app.registerExtension({
                     );
                     if (templateIndex >= 0) node.__dynamicTextOutputs[templateIndex] = output;
                 }
-                for (const input of node.inputs || []) {
-                    if (TEXT_NAME_PATTERN.test(input.name)) {
-                        node.__dynamicTextInputTemplates.set(input.name, input);
-                    }
-                }
-
                 node.__applyDynamicTextCount(node.__dynamicTextCountWidget.value, false);
                 node.__applyDynamicTextMode(node.__dynamicTextModeWidget.value);
             });

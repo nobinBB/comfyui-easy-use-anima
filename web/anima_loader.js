@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 import { app } from "../../../scripts/app.js";
+import { resizeNode, setWidgetVisible } from "./nodes2_compat.js";
 
 const NODE_NAME = "easy animaLoaderV2";
 const NO_CHECKPOINT = "None (use separate model / CLIP / VAE)";
@@ -13,45 +14,6 @@ const SEPARATE_COMPONENT_WIDGETS = [
     "vae_name",
 ];
 
-function resizeNode(node) {
-    const computed = node.computeSize?.() || [360, 240];
-    const currentWidth = Number(node.size?.[0]) || 360;
-    node.setSize?.([Math.max(360, currentWidth, computed[0]), computed[1]]);
-    node.updateConnectionsPos?.();
-    node.setDirtyCanvas?.(true, true);
-}
-
-function prepareHideableWidget(widget) {
-    if (widget.__easyAnimaHideable) return;
-    widget.__easyAnimaHideable = true;
-    widget.__easyAnimaOriginalType = widget.type;
-    widget.__easyAnimaOriginalComputeSize = widget.computeSize;
-    widget.__easyAnimaOriginalComputeLayoutSize = widget.computeLayoutSize;
-}
-
-function setWidgetVisible(widget, visible) {
-    if (!widget) return;
-    prepareHideableWidget(widget);
-    widget.hidden = !visible;
-    widget.options ||= {};
-    widget.options.noDraw = !visible;
-
-    if (visible) {
-        widget.type = widget.__easyAnimaOriginalType;
-        widget.computeSize = widget.__easyAnimaOriginalComputeSize;
-        widget.computeLayoutSize = widget.__easyAnimaOriginalComputeLayoutSize;
-        delete widget.computedHeight;
-    } else {
-        widget.type = "easy-anima-hidden";
-        widget.computeSize = () => [0, -4];
-        widget.computeLayoutSize = () => ({ minHeight: 0, maxHeight: 0, minWidth: 0 });
-        widget.computedHeight = 0;
-    }
-
-    const element = widget.inputEl || widget.input || widget.element;
-    if (element?.style) element.style.display = visible ? "" : "none";
-}
-
 function applyCheckpointVisibility(node) {
     const checkPointWidget = node.widgets?.find((widget) => widget.name === "checkPoint");
     if (!checkPointWidget) return;
@@ -63,7 +25,7 @@ function applyCheckpointVisibility(node) {
         const widget = node.widgets?.find((candidate) => candidate.name === name);
         setWidgetVisible(widget, !useCheckpoint);
     }
-    resizeNode(node);
+    resizeNode(node, 360, 240);
 }
 
 function migrateWidgetValues(info) {

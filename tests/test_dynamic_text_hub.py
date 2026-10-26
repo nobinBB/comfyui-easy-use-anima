@@ -129,11 +129,17 @@ class DynamicTextHubTests(unittest.TestCase):
         self.assertEqual(optional["mode"][0], ("line_by_line", "join_with_delimiter"))
         self.assertFalse(optional["clean_whitespace"][1]["default"])
 
-    def test_frontend_does_not_reorder_dynamic_input_slots(self):
+    def test_frontend_keeps_dynamic_input_slot_indices_stable(self):
         frontend_path = Path(__file__).parents[1] / "web" / "dynamic_text_hub.js"
         frontend = frontend_path.read_text(encoding="utf-8")
-        self.assertIn("node.addInput(name, type, options)", frontend)
-        self.assertIn("node.removeInput(inputIndex)", frontend)
+        self.assertIn('const TEXT_INPUT_TYPE = "STRING"', frontend)
+        self.assertIn("INACTIVE_TEXT_INPUT_TYPE", frontend)
+        self.assertIn("{ type: TEXT_INPUT_TYPE }", frontend)
+        self.assertIn("input.type = template.type", frontend)
+        self.assertIn("input.type = INACTIVE_TEXT_INPUT_TYPE", frontend)
+        self.assertIn("function restoreLegacyTextInputSlots", frontend)
+        self.assertEqual(frontend.count("node.addInput("), 1)
+        self.assertNotIn("node.removeInput(", frontend)
         self.assertNotIn("node.inputs.splice", frontend)
 
 

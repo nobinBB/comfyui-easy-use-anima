@@ -157,7 +157,6 @@ class AnimaFullKSampler:
         "sampler_name",
         "scheduler",
     )
-    OUTPUT_NODE = True
     FUNCTION = "run"
     CATEGORY = "EasyUse-Anima/Sampler"
     DESCRIPTION = (

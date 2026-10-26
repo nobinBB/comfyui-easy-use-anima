@@ -20,6 +20,10 @@ It provides a separate Anima model/CLIP/VAE loader, an Anima-aware `EasyKSampler
 
 This extension does not include or download model files.
 
+### ComfyUI Nodes 2.0
+
+Version 0.16.0 and later supports both the Vue-based **Nodes 2.0** renderer and the legacy LiteGraph renderer. Dynamic visibility and layout are handled through ComfyUI's shared widget state, so checkpoint controls, Dynamic Text Hub text boxes/ports, and the bislerp ratio control remain aligned in either renderer.
+
 ### Installation
 
 1. Install or update ComfyUI. ComfyUI-Easy-Use is optional.
@@ -106,6 +110,8 @@ This wrapper adds three changes:
 These COMBO lists are resolved dynamically from ComfyUI's standard `KSampler`, including samplers and schedulers registered by other extensions.
 
 Standalone mode supports the main full-sampler inputs, model/conditioning/latent overrides, image-to-image VAE encoding, tiled VAE decoding, and Hide/Preview/Save output modes. Easy-Use-specific features such as XY Plot, Layer Diffusion, and Easy-Use-only schedulers require ComfyUI-Easy-Use.
+
+Starting with version 0.16.1, this sampler is no longer registered as an `OUTPUT_NODE`. This prevents every **EasyKSampler (Full) - Anima** from running independently when a Lazy switch selects only one sampling branch. Connect the selected branch to a downstream output node such as **Preview Image** or **Save Image**. The built-in `image_output` Preview/Save setting is retained, but it does not by itself make an otherwise unused sampler an execution root. When saving through a downstream node, use `image_output = Hide` to avoid an additional built-in preview or save.
 
 ### Dynamic Text Hub
 
@@ -321,6 +327,8 @@ ComfyUI-Easy-Useがある場合は、本家の **EasyKSampler (Full)** へ処理
 COMBO一覧は標準`KSampler`から動的に取得するため、別の拡張機能が登録したsampler／schedulerも反映されます。
 
 単独モードでは、主要なFull sampler入力、model／conditioning／latentのoverride、img2img用VAE encode、tiled VAE decode、Hide／Preview／Save出力を使用できます。XY Plot、Layer Diffusion、Easy-Use専用schedulerなどはComfyUI-Easy-Use導入時のみ利用できます。
+
+バージョン0.16.1から、このSamplerは`OUTPUT_NODE`として登録しません。Lazy switchで1本だけ選択している場合に、すべての **EasyKSampler (Full) - Anima** が独立実行されることを防ぎます。選択後の経路を **Preview Image** や **Save Image** など、後段の出力ノードへ接続してください。内蔵`image_output`のPreview／Save設定は残していますが、使用されていないSamplerを単独の実行起点にはしません。後段のノードで保存する場合は、内蔵表示・保存の重複を避けるため`image_output = Hide`を使用してください。
 
 ### Dynamic Text Hub
 

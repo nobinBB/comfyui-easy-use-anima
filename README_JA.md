@@ -17,6 +17,10 @@ Anima専用のモデル／CLIP／VAE Loader、EasyKSamplerラッパー、画像�
 
 モデルファイルは同梱せず、自動ダウンロードも行いません。
 
+### ComfyUI Nodes 2.0
+
+バージョン0.16.0以降は、Vueベースの**Nodes 2.0**と従来のLiteGraph表示の両方に対応します。checkpoint関連項目、Dynamic Text Hubのtextbox／接続スロット、bislerp比率の表示切り替えは、ComfyUI共通のwidget状態を使って両表示方式で位置がずれないようにしています。
+
 ### インストール
 
 1. ComfyUIをインストールまたは更新します。ComfyUI-Easy-Useは任意です。
@@ -103,6 +107,8 @@ ComfyUI-Easy-Useがある場合は、本家の **EasyKSampler (Full)** へ処理
 COMBO一覧は標準`KSampler`から動的に取得するため、別の拡張機能が登録したsampler／schedulerも反映されます。
 
 単独モードでは、主要なFull sampler入力、model／conditioning／latentのoverride、img2img用VAE encode、tiled VAE decode、Hide／Preview／Save出力を使用できます。XY Plot、Layer Diffusion、Easy-Use専用schedulerなどはComfyUI-Easy-Use導入時のみ利用できます。
+
+バージョン0.16.1から、このSamplerは`OUTPUT_NODE`として登録しません。Lazy switchで1本だけ選択している場合に、すべての **EasyKSampler (Full) - Anima** が独立実行されることを防ぎます。選択後の経路を **Preview Image** や **Save Image** など、後段の出力ノードへ接続してください。内蔵`image_output`のPreview／Save設定は残していますが、使用されていないSamplerを単独の実行起点にはしません。後段のノードで保存する場合は、内蔵表示・保存の重複を避けるため`image_output = Hide`を使用してください。
 
 ### Dynamic Text Hub
 
