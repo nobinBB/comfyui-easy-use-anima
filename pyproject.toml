@@ -1,11 +1,11 @@
 [project]
 name = "easy-use-anima"
-version = "0.16.1"
+version = "0.19.0"
 description = "Standalone Anima loader, sampler, prompt saver, and dynamic text utility with optional Easy-Use integration."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
-dependencies = ["piexif"]
+dependencies = ["piexif", "lark>=1.1.9", "numpy", "PyYAML"]
 
 [project.urls]
 Repository = "https://github.com/nobinBB/comfyui-easy-use-anima"

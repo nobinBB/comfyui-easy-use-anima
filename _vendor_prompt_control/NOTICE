@@ -1,0 +1,25 @@
+ComfyUI Prompt Control - private LoRA scheduling subset
+
+Upstream: https://github.com/asagi4/comfyui-prompt-control
+Authors: asagi4 and contributors, as identified by the upstream project.
+License: GNU General Public License version 3; see the unmodified LICENSE here.
+The surrounding easy-use-anima project remains GPL-3.0-only.
+
+Source baseline: locally installed Prompt Control, pyproject version 2.1.2.
+Vendored/adapted on 2026-12-04. No Git revision is asserted: the source folder
+has no independent Git repository (Git resolves to the parent ComfyUI repo).
+
+SHA-256 of source files before adaptation (original Windows file bytes):
+parser.py     ea2731ae6406f17532661f15f7c145d7e0a2f62514b305552bc8b9edbfcbfb06
+utils.py      aad55c54640b7b1e1f4732a4c22192071e705a5991e4e664663aacca3a4d1226
+nodes_lazy.py f578d92107d4798d654bb05dd84e9fe309de860a348e13af0e1c491f243f65ba
+
+Changes: added provenance/SPDX headers; retained parser/utils behavior;
+lora_schedule.py contains the LoRA graph-building functions from nodes_lazy.py
+and its basic scheduler entry point, not unrelated prompt-encoding nodes or
+node registrations. Prefer ComfyUI's lightweight ExecutionBlocker import with
+a fallback for older versions. The two-box wrapper uses this implementation
+regardless of installed Prompt Control nodes. Existing separate text outputs
+and hash-line filtering remain wrapper-only.
+
+No warranty; redistribution and modification remain subject to GPL version 3.

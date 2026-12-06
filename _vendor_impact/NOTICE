@@ -1,0 +1,11 @@
+ComfyUI Impact Pack syntax subset
+
+Upstream: https://github.com/ltdrdata/ComfyUI-Impact-Pack
+Authors: ltdrdata and upstream contributors. License: GPL version 3.
+Baseline: locally installed Impact Pack 8.30 wildcards.py.
+Source SHA-256 before extraction: 58a99113734069467b299e5bb486c07dc1b94b83a341b228bf445552362466b0
+Copied/adapted on 2026-12-05. The selected syntax functions are unchanged.
+Registry access is supplied through a ContextVar, without importing Impact.
+Model/LoRA caching, file discovery, negative-block movement and encoding
+are implemented by easy-use-anima, not by this syntax module.
+The preserved upstream license is in LICENSE. No warranty.

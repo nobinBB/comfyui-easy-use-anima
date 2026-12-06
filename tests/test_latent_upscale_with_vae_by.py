@@ -87,7 +87,7 @@ class LatentUpscaleWithVAEByTests(unittest.TestCase):
             _ComfyUtils.calls,
             [((1, 4, 5, 32, 48), 60, 40, "lanczos", "disabled")],
         )
-        self.assertEqual(vae.encoded_shape, (5, 40, 60, 3))
+        self.assertEqual(vae.encoded_shape, (5, 40, 60, 4))
         self.assertEqual(tuple(result["samples"].shape), (5, 16, 5, 7))
         self.assertEqual(result["samples"].dtype, source_samples.dtype)
 
@@ -134,6 +134,41 @@ class LatentUpscaleWithVAEByTests(unittest.TestCase):
                 scale_by=1.25,
                 upscale_method="lanczos",
             )
+
+    def test_passes_rgba_and_rgb_channels_to_selected_vae(self):
+        class ImageVAE:
+            def __init__(self, channels, temporal):
+                rgba = torch.tensor([0.2, 0.4, 0.6, 0.35])[:channels]
+                self.image = rgba.expand(1, 32, 48, channels).clone()
+                if temporal:
+                    self.image = self.image.unsqueeze(1)
+                self.encoded = None
+
+            def decode(self, _samples):
+                return self.image
+
+            def encode(self, image):
+                self.encoded = image
+                return torch.zeros(1, 16, 5, 7)
+
+        original_upscale = self.module.comfy.utils.common_upscale
+        def resize(image, width, height, method, crop):
+            shape = image.shape
+            flat = image.reshape(-1, shape[-3], shape[-2], shape[-1])
+            return torch.nn.functional.interpolate(flat, (height, width), mode="bilinear").reshape(*shape[:-2], height, width)
+        self.module.comfy.utils.common_upscale = resize
+        try:
+            for channels in (3, 4):
+                for temporal in (False, True):
+                    with self.subTest(channels=channels, temporal=temporal):
+                        vae = ImageVAE(channels, temporal)
+                        self.module.LatentUpscaleWithVAEBy().upscale(
+                            {"samples": torch.zeros(1, 16, 4, 6)}, vae, 1.25, "lanczos")
+                        self.assertEqual(tuple(vae.encoded.shape), (1, 40, 60, channels))
+                        for c, value in enumerate((0.2, 0.4, 0.6, 0.35)[:channels]):
+                            torch.testing.assert_close(vae.encoded[..., c], torch.full((1,40,60),value))
+        finally:
+            self.module.comfy.utils.common_upscale = original_upscale
 
 
 if __name__ == "__main__":

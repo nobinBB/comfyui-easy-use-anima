@@ -51,6 +51,7 @@ def _log(message: str) -> None:
 
 
 class AnimaPromptSaver:
+    INCLUDE_GENERATION_SETTINGS = True
     model_hash_dict: dict[str, str] = {}
     vae_hash_dict: dict[str, str] = {}
     lora_hash_dict: dict[str, str] = {}
@@ -273,19 +274,26 @@ class AnimaPromptSaver:
             if scheduler_real and scheduler_real != "normal":
                 sampler_metadata += f"_{scheduler_real}"
 
+            sampling_settings = (
+                f"Steps: {steps}, Sampler: {sampler_metadata}, CFG scale: {cfg}, "
+                if self.INCLUDE_GENERATION_SETTINGS
+                else ""
+            )
+            model_settings = (
+                f"{model_hash_str}Model: {Path(model_name_real).stem}, "
+                f"{vae_hash_str}{vae_str}"
+                if self.INCLUDE_GENERATION_SETTINGS
+                else ""
+            )
+
             comment = (
                 f"{positive}\n"
                 f"Negative prompt: {negative}\n"
-                f"Steps: {steps}, "
-                f"Sampler: {sampler_metadata}, "
-                f"CFG scale: {cfg}, "
+                f"{sampling_settings}"
                 f"Seed: {seed}, "
                 f"Size: {img.width if width == 0 else width}x"
                 f"{img.height if height == 0 else height}, "
-                f"{model_hash_str}"
-                f"Model: {Path(model_name_real).stem}, "
-                f"{vae_hash_str}"
-                f"{vae_str}"
+                f"{model_settings}"
                 f"{lora_hash_str}"
                 f"{ti_hash_str}"
                 f"Version: ComfyUI"
@@ -423,10 +431,108 @@ class AnimaPromptSaver:
         return items[0] if len(items) == 1 else items
 
 
+class AnimaPromptSaverSimple(AnimaPromptSaver):
+    """Prompt saver without model/VAE or sampling-setting selectors."""
+
+    INCLUDE_GENERATION_SETTINGS = False
+    DESCRIPTION = (
+        "Save images and prompt metadata without selecting a model, VAE, "
+        "steps, CFG, sampler, or scheduler. No model/VAE file lookup is used. "
+        "PNG workflow metadata is retained."
+    )
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        # Do not call the full saver's INPUT_TYPES: the Simple node does not
+        # need to enumerate or inspect any diffusion model, checkpoint or VAE.
+        embeddings = folder_paths.get_filename_list("embeddings")
+        cls.ti_paths = list(embeddings)
+        cls.ti_names = [Path(name).name for name in embeddings]
+        cls.ti_stems = [Path(name).stem for name in embeddings]
+        return {
+            "required": {"images": ("IMAGE",)},
+            "optional": {
+                "filename": (
+                    "STRING",
+                    {"default": "ComfyUI_%time_%seed_%counter", "multiline": False},
+                ),
+                "path": ("STRING", {"default": "%date/", "multiline": False}),
+                "seed": ("INT", {"default": 0, "min": 0, "max": 0xFFFFFFFFFFFFFFFF}),
+                "lora_name": (ANY_TYPE,),
+                "width": (
+                    "INT", {"default": 0, "min": 0, "max": MAX_RESOLUTION, "step": 1},
+                ),
+                "height": (
+                    "INT", {"default": 0, "min": 0, "max": MAX_RESOLUTION, "step": 1},
+                ),
+                "positive": ("STRING", {"default": "", "multiline": True}),
+                "negative": ("STRING", {"default": "", "multiline": True}),
+                "extension": (["png", "jpg", "jpeg", "webp"],),
+                "calculate_hash": ("BOOLEAN", {"default": True}),
+                "resource_hash": ("BOOLEAN", {"default": True}),
+                "lossless_webp": ("BOOLEAN", {"default": True}),
+                "jpg_webp_quality": ("INT", {"default": 100, "min": 1, "max": 100}),
+                "date_format": ("STRING", {"default": "%Y-%m-%d", "multiline": False}),
+                "time_format": ("STRING", {"default": "%H%M%S", "multiline": False}),
+                "save_metadata_file": ("BOOLEAN", {"default": False}),
+                "extra_info": ("STRING", {"default": "", "multiline": True}),
+            },
+            "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
+        }
+
+    def save_images(
+        self,
+        images,
+        filename: str = "ComfyUI_%time_%seed_%counter",
+        path: str = "%date/",
+        seed: int = 0,
+        lora_name=None,
+        width: int = 0,
+        height: int = 0,
+        positive: str = "",
+        negative: str = "",
+        extension: str = "png",
+        calculate_hash: bool = True,
+        resource_hash: bool = True,
+        lossless_webp: bool = True,
+        jpg_webp_quality: int = 100,
+        date_format: str = "%Y-%m-%d",
+        time_format: str = "%H%M%S",
+        save_metadata_file: bool = False,
+        extra_info: str = "",
+        prompt=None,
+        extra_pnginfo=None,
+    ):
+        return super().save_images(
+            images=images,
+            filename=filename,
+            path=path,
+            seed=seed,
+            lora_name=lora_name,
+            width=width,
+            height=height,
+            positive=positive,
+            negative=negative,
+            extension=extension,
+            calculate_hash=calculate_hash,
+            resource_hash=resource_hash,
+            lossless_webp=lossless_webp,
+            jpg_webp_quality=jpg_webp_quality,
+            date_format=date_format,
+            time_format=time_format,
+            save_metadata_file=save_metadata_file,
+            extra_info=extra_info,
+            prompt=prompt,
+            extra_pnginfo=extra_pnginfo,
+        )
+
+
 NODE_CLASS_MAPPINGS = {
     "easy animaPromptSaver": AnimaPromptSaver,
+    "easy animaPromptSaverSimple": AnimaPromptSaverSimple,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "easy animaPromptSaver": "Anima Prompt Saver",
+    "easy animaPromptSaverSimple": "Anima Prompt Saver (Simple)",
 }

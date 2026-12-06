@@ -1,5 +1,35 @@
 # Third-party notices
 
+## ComfyUI Impact Pack
+
+- Source: https://github.com/ltdrdata/ComfyUI-Impact-Pack
+- Authors: ltdrdata and upstream contributors.
+- License: GNU General Public License version 3.
+- Baseline: locally installed Impact Pack 8.30 `modules/impact/wildcards.py`.
+
+`_vendor_impact/engine.py` contains mechanically extracted, unchanged syntax
+functions, with standalone dictionary access supplied by easy-use-anima.
+The ALL-Full loader adds its own component/LoRA caching, file discovery,
+negative-block routing, conditioning and pipe integration. It does not import
+or register Impact Pack. Source SHA-256, date and adaptations are recorded in
+`_vendor_impact/NOTICE`; its complete upstream license is preserved in
+`_vendor_impact/LICENSE`. The combined project remains GPL-3.0-only.
+
+## ComfyUI Prompt Control
+
+- Source: https://github.com/asagi4/comfyui-prompt-control
+- License: GNU General Public License v3.0 (not MIT)
+- Upstream authors: asagi4 and contributors, as identified by the upstream project.
+- Baseline: locally installed source reporting version 2.1.2; vendored/adapted 2026-12-04.
+
+`_vendor_prompt_control` contains a private parser/utility/LoRA scheduler subset
+used by `PC: Schedule LoRAs Plus`. Prompt Control's separate extension is no
+longer required. The parser and LoRA graph-building behavior are retained;
+unrelated prompt-encoding nodes and node registrations are not included.
+Source file hashes and modification details are in `_vendor_prompt_control/NOTICE`.
+The upstream GPL license is preserved verbatim in `_vendor_prompt_control/LICENSE`.
+The combined project remains GPL-3.0-only. See `LICENSE`.
+
 ## ComfyUI-Easy-Use
 
 - Source: https://github.com/yolain/ComfyUI-Easy-Use

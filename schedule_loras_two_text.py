@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Two-text wrapper for Prompt Control's PC: Schedule LoRAs node."""
+"""Standalone two-text wrapper around the bundled Prompt Control scheduler."""
 
 from __future__ import annotations
 
-import importlib
+def _filter_output_lines(text: object) -> str:
+    """Omit whole lines containing #; preserve all other text verbatim."""
 
-
-PC_NODE_NAME = "PCLazyLoraLoader"
+    return "".join(line for line in str(text).splitlines(keepends=True) if "#" not in line)
 
 
 def _combine_text(text_1: object, text_2: object) -> str:
@@ -17,26 +17,14 @@ def _combine_text(text_1: object, text_2: object) -> str:
 
 
 def _get_prompt_control_node_class():
-    """Resolve Prompt Control lazily so this extension can still load alone."""
+    """Use only the private bundled scheduler, never external node mappings."""
+    from ._vendor_prompt_control.lora_schedule import PCLazyLoraLoader
 
-    try:
-        comfy_nodes = importlib.import_module("nodes")
-    except ImportError as error:
-        raise RuntimeError(
-            "PC: Schedule LoRAs Plus requires comfyui-prompt-control."
-        ) from error
-
-    node_class = getattr(comfy_nodes, "NODE_CLASS_MAPPINGS", {}).get(PC_NODE_NAME)
-    if node_class is None:
-        raise RuntimeError(
-            "PC: Schedule LoRAs Plus requires comfyui-prompt-control. "
-            "Install or update Prompt Control, then restart ComfyUI."
-        )
-    return node_class
+    return PCLazyLoraLoader
 
 
 class ScheduleLorasTwoText:
-    """Schedule LoRAs from two text boxes and also return their combined text."""
+    """Schedule LoRAs from two text boxes and return each box separately."""
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -57,18 +45,20 @@ class ScheduleLorasTwoText:
         }
 
     RETURN_TYPES = ("MODEL", "CLIP", "STRING", "STRING")
-    RETURN_NAMES = ("model", "clip", "loras_text", "text")
+    RETURN_NAMES = ("model", "clip", "loras_text", "under_text")
     OUTPUT_TOOLTIPS = (
         "Model with the LoRA schedule applied.",
         "CLIP with the LoRA schedule applied.",
-        "Contents of the upper text_1 box.",
-        "Combined text_1 and text_2 passed to Prompt Control.",
+        "Contents of the upper text_1 box, excluding lines containing #.",
+        "Contents of the lower text_2 box only, excluding lines containing #.",
     )
     FUNCTION = "apply"
     CATEGORY = "EasyUse-Anima/Text"
     DESCRIPTION = (
-        "Uses Prompt Control's PC: Schedule LoRAs with two multiline text boxes. "
-        "The non-empty boxes are joined with a newline and returned as text."
+        "Uses a bundled copy of PC: Schedule LoRAs; Prompt Control is not required. "
+        "Both boxes are used for scheduling; loras_text returns the upper box "
+        "and under_text returns only the lower box. "
+        "Lines containing # are omitted from both text outputs."
     )
 
     def apply(self, unique_id, model=None, clip=None, text_1="", text_2=""):
@@ -92,8 +82,8 @@ class ScheduleLorasTwoText:
         wrapped_response["result"] = (
             original_result[0],
             original_result[1],
-            str(text_1),
-            combined_text,
+            _filter_output_lines(text_1),
+            _filter_output_lines(text_2),
         )
         return wrapped_response
 

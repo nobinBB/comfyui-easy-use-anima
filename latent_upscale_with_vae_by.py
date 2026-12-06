@@ -95,7 +95,7 @@ class LatentUpscaleWithVAEBy:
         if scaled.ndim == 5:
             scaled = scaled.reshape(-1, scaled.shape[-3], scaled.shape[-2], scaled.shape[-1])
 
-        encoded = vae.encode(scaled[..., :3]).to(source_samples)
+        encoded = vae.encode(scaled).to(source_samples)
 
         result = dict(latent)
         result["samples"] = encoded

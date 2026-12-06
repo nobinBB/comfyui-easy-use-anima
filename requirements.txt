@@ -1,0 +1,4 @@
+piexif
+lark>=1.1.9
+numpy
+PyYAML

@@ -14,15 +14,21 @@ It provides a separate Anima model/CLIP/VAE loader, an Anima-aware `EasyKSampler
 
 - A recent ComfyUI version with native Anima support
 - Optional: [ComfyUI-Easy-Use](https://github.com/yolain/ComfyUI-Easy-Use). When absent, the included sampler uses ComfyUI core sampling automatically.
-- Optional: [ComfyUI Prompt Control](https://github.com/asagi4/comfyui-prompt-control), required only by **PC: Schedule LoRAs Plus**.
-- Python package `piexif`
+- **PC: Schedule LoRAs Plus** includes its own Prompt Control-derived scheduler; the Prompt Control extension is not required.
+- Python packages `piexif`, `lark>=1.1.9`, `numpy`, and `PyYAML`
 - An Anima diffusion model, compatible text encoder, and 16-channel Qwen Image VAE
 
 This extension does not include or download model files.
 
 ### ComfyUI Nodes 2.0
 
-Version 0.16.0 and later supports both the Vue-based **Nodes 2.0** renderer and the legacy LiteGraph renderer. Dynamic visibility and layout are handled through ComfyUI's shared widget state, so checkpoint controls, Dynamic Text Hub text boxes/ports, and the bislerp ratio control remain aligned in either renderer.
+Version 0.17.1 handles EasyKSampler (Full) - Anima's numeric, sampler, scheduler, and other edits through the widget callback path used by Nodes 2.0. Renderer switches rebind widgets to ComfyUI's shared state; no separate value cache or serialization override is introduced. This JavaScript-only fix requires a browser page reload, not a ComfyUI server restart or replacement of existing nodes.
+
+Legacy combo visibility handlers can keep their own value getter/setter, leaving the shared state at its default after workflow restoration. The sampler now preserves those handlers' side effects while routing value reads/writes to the native shared state, including workflow restore. A value already lost in a previously saved workflow cannot be recovered automatically; select it once again after reloading the page.
+
+Version 0.16.5 updates EasyLoader's resolution, custom width/height, checkpoint, and batch-size synchronization through widget callbacks as well as classic change events. This covers the Nodes 2.0 update path that does not emit `onWidgetChanged`, while retaining native workflow serialization.
+
+Version 0.16.0 and later supports both the Vue-based **Nodes 2.0** renderer and the legacy LiteGraph renderer. Dynamic visibility and layout use ComfyUI's shared widget state. In version 0.16.4, the separate cached values and workflow-serialization override introduced in 0.16.2/0.16.3 were removed: those overrides could erase text or reset numbers during autosave. ComfyUI now saves the current widget values through its native serialization. Renderer change events still synchronize separate widget objects.
 
 ### Installation
 
@@ -57,10 +63,12 @@ Version 0.16.0 and later supports both the Vue-based **Nodes 2.0** renderer and 
 | Node | Category | Purpose |
 |---|---|---|
 | **EasyLoader (Full) - Anima** | `EasyUse-Anima/Loaders` | Loads separate Anima components or overrides them with a full Anima checkpoint, then creates an Easy-Use-compatible pipe. |
+| **EasyLoader (ALL-Full) - Anima** | `EasyUse-Anima/Loaders` | Adds standalone Impact-style wildcard/LoRA prompt encoding, LoRA caching, negative-block routing, conditioning/text outputs and a complete pipe. |
 | **EasyKSampler (Full) - Anima** | `EasyUse-Anima/Sampler` | Uses Easy-Use Full sampling when available or ComfyUI core sampling in standalone mode, while preserving model and sampler metadata. |
 | **Anima Prompt Saver** | `EasyUse-Anima` | Saves images with A1111-style parameters and Anima model metadata. |
+| **Anima Prompt Saver (Simple)** | `EasyUse-Anima` | Saves images and prompts without model/VAE selectors or steps, CFG, sampler, and scheduler inputs. |
 | **Dynamic Text Hub** | `EasyUse-Anima/Text` | Dynamically shows 1-20 multiline text boxes, combines them by line or delimiter, and automatically resolves `{a|b|c}` choices. |
-| **PC: Schedule LoRAs Plus** | `EasyUse-Anima/Text` | Runs Prompt Control's LoRA scheduler from two multiline text boxes and outputs the upper LoRA text plus their combined text. |
+| **PC: Schedule LoRAs Plus** | `EasyUse-Anima/Text` | Runs Prompt Control's LoRA scheduler from two multiline text boxes and outputs the upper and lower text separately. |
 | **Negative Wildcard Processor Plus** | `EasyUse-Anima/Text` | Moves only `<!text!>` blocks from positive to negative while preserving LoRA and every other angle-bracket tag. |
 | **Latent Upscale with VAE (By)** | `EasyUse-Anima/Latent` | Decodes a latent, resizes it by a factor, and re-encodes it with the selected VAE in one node. |
 | **Torn Edge Lines / 破れ線ランダム生成** | `EasyUse-Anima/Image` | Generates two seeded torn-paper-style lines as an image and mask with adjustable positions, thicknesses, and roughness. |
@@ -72,6 +80,8 @@ By default, the loader selects three independent files:
 - `model_name`: Anima model from `models/diffusion_models`
 - `clip_name`: Anima Qwen3 0.6B text encoder from `models/text_encoders`
 - `vae_name`: 16-channel Qwen Image VAE from `models/vae`
+
+The separate **EasyLoader (ALL-Full) - Anima** node is described below; the original Full loader keeps its existing inputs and outputs.
 
 `checkPoint`, shown at the top of the node, optionally selects an Anima checkpoint from `models/checkpoints`. When a checkpoint is selected, the separate `model_name`, `weight_dtype`, `clip_name`, `clip_device`, and `vae_name` controls are hidden because the checkpoint supplies the model components. Their saved values are retained as automatic fallbacks when the checkpoint does not contain CLIP or VAE weights. Only checkpoints whose Safetensors header matches the Anima architecture are listed.
 
@@ -96,6 +106,27 @@ The model and checkpoint COMBOs do not depend on folder or file names. They read
 This loader intentionally has no positive/negative prompt widgets and no positive/negative output sockets. Its `PIPE_LINE` contains `positive=None` and `negative=None`.
 
 Connect `clip` to your preferred Anima-compatible text-encoding nodes, then connect their `CONDITIONING` outputs to the optional `positive` and `negative` inputs of **EasyKSampler (Full) - Anima**.
+
+### EasyLoader (ALL-Full) - Anima
+
+Added in 0.19.0, internal ID `easy animaAllFullLoader`. This is a new node, not a replacement or migration of the existing Full loader. It retains the original model/checkpoint/CLIP/VAE/resolution controls and nine outputs, then adds:
+
+| Output | Type | Contents |
+|---|---|---|
+| `positive` | CONDITIONING | Expanded positive encoded with the LoRA-applied CLIP; LoRA tags are not encoded. |
+| `negative` | CONDITIONING | Negative input plus all `<!text!>` blocks removed from the expanded positive, encoded with the same CLIP. |
+| `positive_text` | STRING | Expanded positive after negative-block removal; retains LoRA tags like ImpactWildcardEncode's populated text. |
+| `negative_text` | STRING | Merged negative text. |
+
+Enter wildcard syntax and optional `<lora:name:strength_model:strength_clip>` tags in `positive`, and the normal negative prompt in `negative`. `wildcard_seed` controls expansion only; it does not override the sampler's image seed. TXT/YAML wildcards (`__name__`), `{a|b}`, weighted/multiple choices and positive `BREAK` concatenation use syntax functions copied from the installed Impact Pack 8.30 implementation. Impact Pack is **not required**. This embeds its processing, not the separate Impact populate/fixed/reproduce editor UI. Negative input is not independently wildcard-expanded; blocks originating inside positive wildcards are expanded before being moved.
+
+`wildcard_directory` accepts optional absolute directories, one per line; relative paths are relative to ComfyUI. Blank uses this extension's `wildcards/`, ComfyUI's `wildcards/`, registered wildcard folders and existing Impact Pack wildcard/custom-wildcard directories (including its configured path), reading files only, without importing Impact. No Anima-specific directory name is required. No models or wildcard collections are downloaded. Advanced `LBW`/`LOADER` features need the corresponding compatible loader extensions, as with Impact; none are installed automatically. Missing Inspire LBW support falls back to ordinary weights with a warning.
+
+The pipe and individual outputs share the same LoRA-applied MODEL/CLIP and positive/negative conditioning. Expanded prompt strings are stored in `pipe.loader_settings.positive` and `.negative`; original inputs and wildcard seed are also recorded. Connect `pipe` to EasyKSampler (Full) - Anima, or use the individual outputs; connect STRING outputs to prompt-saving nodes as needed.
+
+Cache behavior: per node, unchanged model/checkpoint/CLIP/VAE choices reuse the base components. Identical ordered LoRAs, strengths, file signatures and base MODEL/CLIP reuse the most recent applied pair even when only prompt text/seed changes. Changing strengths/order/base rebuilds from the **unmodified base**, not the previous patched result. Up to 16 persistent loader instances retain per-file weights, and file replacement invalidates their entries. Model, used LoRA and wildcard file signatures participate in ComfyUI change detection. Wildcard-directory snapshots have a bounded four-library cache. Caches are in memory and clear on restart/node replacement; no disk cache is created. The ordinary Full loader is unchanged.
+
+This update adds Python node definitions and frontend recognition for checkpoint/custom-resolution controls in classic and Nodes 2.0. Restart the ComfyUI server to register the new Python node, then reload the browser to load the updated UI script. Add **EasyLoader (ALL-Full) - Anima**; existing Full nodes need not be removed or replaced. CPU tests cover syntax parity, cache reuse/invalidation and pipe outputs; actual image generation and live browser layout are separate verification steps.
 
 ### EasyKSampler (Full) - Anima
 
@@ -128,9 +159,9 @@ Whitespace cleanup also applies to the individual outputs. Reducing the field co
 
 ### PC: Schedule LoRAs Plus
 
-This node is a two-text wrapper around **PC: Schedule LoRAs** from [ComfyUI Prompt Control](https://github.com/asagi4/comfyui-prompt-control). Connect `model` and `clip`, then enter prompt/LoRA schedule content in `text_1` and `text_2`. Non-empty fields are joined with a newline and passed unchanged to Prompt Control.
+From 0.18.0 this node bundles the parser and LoRA scheduler derived from **PC: Schedule LoRAs** in [ComfyUI Prompt Control](https://github.com/asagi4/comfyui-prompt-control), using the locally installed 2.1.2 implementation as the compatibility baseline. Prompt Control does not need to be installed; even if installed, its node registration is not used. Connect `model` and `clip`, then enter prompt/LoRA schedule content in `text_1` and `text_2`. Non-empty fields are joined with a newline and passed unchanged to the private bundled scheduler. Static LoRAs expand to ComfyUI's standard `LoraLoader`; scheduled LoRAs use its standard LoRA/Hook/keyframe nodes. A recent ComfyUI with those core nodes and `lark>=1.1.9` is required. No additional user-facing nodes are registered.
 
-The outputs are the scheduled `model`, scheduled `clip`, upper-box `loras_text`, and combined `text`, in that order. Connect the `text` output to a compatible prompt-encoding node when the same text should drive both LoRA scheduling and conditioning. ComfyUI Prompt Control must be installed for this node; the rest of easy-use-anima remains usable without it.
+The outputs are the scheduled `model`, scheduled `clip`, upper-box `loras_text`, and lower-box-only `under_text`, in that order. `under_text` never adds the upper box. From version 0.17.3, both text outputs omit any whole line containing `#`, including an inline `#`; all other text and line endings are preserved. This filter affects text outputs only, not the text passed to LoRA scheduling. Version 0.17.2 renamed the former combined `text` output to `under_text` at the same slot index. Version 0.18.0 retains the node ID, input/output names and order, raw-link graph expansion, both-box scheduler input and existing text output behavior. Install dependencies with `pip install -r requirements.txt` (portable: `python_embeded\python.exe -m pip install -r ComfyUI\custom_nodes\comfyui-easy-use-anima\requirements.txt`). To load the new Python scheduler after updating, restart the ComfyUI server; the node does not need to be replaced and no JavaScript change requires a browser reload in this update.
 
 ### Negative Wildcard Processor Plus
 
@@ -164,6 +195,12 @@ This is the Anima counterpart of `SD Prompt Saver` from [ComfyUI Prompt Reader N
 - Supports variables including `%date`, `%time`, `%seed`, `%steps`, `%cfg`, `%width`, `%height`, `%model`, `%sampler`, `%scheduler`, and `%counter`
 
 Connect the loader's `model_name` and `vae_name` outputs to the matching saver inputs. Connect the sampler's `image`, `steps`, `cfg`, `seed`, `sampler_name`, and `scheduler` outputs to the saver. Set or connect `width`, `height`, and prompt text when those values should be included in metadata.
+
+### Anima Prompt Saver (Simple)
+
+Added in version 0.17.0 as a separate node. Connect `images`, set or connect `positive`, `negative`, and `seed`, then choose the filename, path, and image format as with the original saver. `width` and `height` default to `0`, which records the actual image dimensions.
+
+The Simple node has no `model_name`, `vae_name`, `steps`, `cfg`, `sampler_name`, or `scheduler` inputs and does not enumerate or hash model/VAE files. Deleted model/VAE selections therefore do not block this node's validation. Those fields are also omitted from the generation-parameter text. PNG workflow metadata is retained, so model names and sampler settings belonging to other nodes may still appear inside the embedded workflow. The original **Anima Prompt Saver** remains available.
 
 ### Recommended workflow
 
@@ -222,7 +259,9 @@ Version 0.7.0 inserts `steps` and `cfg` before the sampler's `seed` output. Remo
 This project is distributed under **GPL-3.0-only**.
 
 - [ComfyUI-Easy-Use](https://github.com/yolain/ComfyUI-Easy-Use) — GPL-3.0. The loader/pipe design and full sampler integration are based on this project.
+- [ComfyUI Impact Pack](https://github.com/ltdrdata/ComfyUI-Impact-Pack) — GPL-3.0. ALL-Full's standalone wildcard syntax is copied from the installed 8.30 source. The preserved license, exact source hash and adaptations are in `_vendor_impact/`.
 - [ComfyUI Prompt Reader Node](https://github.com/receyuki/comfyui-prompt-reader-node) — MIT, Copyright © 2023 Rhys Yang. Anima Prompt Saver is adapted from its `SD Prompt Saver` node.
+- [ComfyUI Prompt Control](https://github.com/asagi4/comfyui-prompt-control) — GPL-3.0, not MIT. A private parser/LoRA scheduler subset is bundled for PC: Schedule LoRAs Plus. See `_vendor_prompt_control/NOTICE` for the baseline, source hashes and modifications, and `_vendor_prompt_control/LICENSE` for the preserved license.
 
 MIT-licensed material may be combined into this GPL project while retaining its copyright and license notice. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
@@ -236,7 +275,7 @@ Model files are not covered by this repository's license. Check each model's lic
 
 - Animaへネイティブ対応した新しいComfyUI
 - 任意: [ComfyUI-Easy-Use](https://github.com/yolain/ComfyUI-Easy-Use)。未導入の場合はComfyUI標準サンプリングへ自動的に切り替わります。
-- Pythonパッケージ `piexif`
+- Pythonパッケージ `piexif`・`lark>=1.1.9`・`numpy`・`PyYAML`。Prompt ControlとImpact Packの各拡張は、内蔵処理に不要です。
 - Anima diffusion model、対応テキストエンコーダ、16チャンネルQwen Image VAE
 
 モデルファイルは同梱せず、自動ダウンロードも行いません。
@@ -274,10 +313,12 @@ Model files are not covered by this repository's license. Check each model's lic
 | ノード | カテゴリ | 用途 |
 |---|---|---|
 | **EasyLoader (Full) - Anima** | `EasyUse-Anima/Loaders` | Animaの分離構成、またはfull checkpointによるoverrideでモデル一式と空latentを読み込み、Easy-Use互換pipeを作成します。 |
+| **EasyLoader (ALL-Full) - Anima** | `EasyUse-Anima/Loaders` | ワイルドカード・LoRAキャッシュ・負指定合流・CONDITIONING／STRING出力と完全なpipeを追加した別Loaderです。Impact Packは不要です。 |
 | **EasyKSampler (Full) - Anima** | `EasyUse-Anima/Sampler` | Easy-UseがあればFull sampler、なければComfyUI標準samplerを使用し、モデルとsampler情報を出力します。 |
 | **Anima Prompt Saver** | `EasyUse-Anima` | A1111形式の生成パラメータとAnimaモデル情報を画像へ保存します。 |
+| **Anima Prompt Saver (Simple)** | `EasyUse-Anima` | モデル／VAEの選択とsteps・CFG・sampler・scheduler入力を省いた画像・プロンプト保存ノードです。 |
 | **Dynamic Text Hub** | `EasyUse-Anima/Text` | 1～20個の複数行textboxを動的に表示し、改行または任意delimiterで結合し、`{a|b|c}`の候補選択を自動適用します。 |
-| **PC: Schedule LoRAs Plus** | `EasyUse-Anima/Text` | 2段の複数行textboxをLoRAスケジュールへ渡し、上段の`loras_text`と結合済み`text`を出力します。 |
+| **PC: Schedule LoRAs Plus** | `EasyUse-Anima/Text` | 2段の複数行textboxをLoRAスケジュールへ渡し、上段の`loras_text`と下段だけの`under_text`を出力します。 |
 | **Negative Wildcard Processor Plus** | `EasyUse-Anima/Text` | positive内の`<!text!>`だけをnegativeへ移し、LoRAを含むその他の山括弧タグを保持します。 |
 | **Latent Upscale with VAE (By)** | `EasyUse-Anima/Latent` | latentをVAE decodeし、倍率でリサイズして再encodeする処理を1ノードで行います。 |
 | **Torn Edge Lines / 破れ線ランダム生成** | `EasyUse-Anima/Image` | 位置・太さ・粗さ・seedを指定し、2本の破れ紙風ラインをIMAGEとMASKで生成します。 |
@@ -289,6 +330,8 @@ Model files are not covered by this repository's license. Check each model's lic
 - `model_name`: `models/diffusion_models`内のAnimaモデル
 - `clip_name`: `models/text_encoders`内のAnima用Qwen3 0.6Bテキストエンコーダ
 - `vae_name`: `models/vae`内の16チャンネルQwen Image VAE
+
+新しい **EasyLoader (ALL-Full) - Anima** は別ノードです。展開・LoRAキャッシュ・`<!…!>`合流・追加出力・保存先・反映操作の日本語説明は[日本語READMEのALL-Full節](README_JA.md#easyloader-all-full---anima)を参照してください。元のFull Loaderの入力・出力は維持しています。
 
 ノード最上部の`checkPoint`では`models/checkpoints`内のAnima checkpointを任意選択できます。checkpoint選択時は、checkpoint側の構成を使うため`model_name`、`weight_dtype`、`clip_name`、`clip_device`、`vae_name`を非表示にします。非表示になった選択値は保持され、checkpointにCLIPまたはVAEがない場合の自動フォールバックとして使われます。SafetensorsヘッダーがAnima構造と一致するcheckpointだけを一覧表示します。
 
@@ -345,9 +388,9 @@ COMBO一覧は標準`KSampler`から動的に取得するため、別の拡張�
 
 ### PC: Schedule LoRAs Plus
 
-[ComfyUI Prompt Control](https://github.com/asagi4/comfyui-prompt-control)の **PC: Schedule LoRAs** を2段textbox化したラッパーです。`model`と`clip`を接続し、`text_1`と`text_2`へプロンプト／LoRAスケジュールを書きます。空でない欄を改行で結合し、そのままPrompt Controlへ渡します。
+0.18.0から[ComfyUI Prompt Control](https://github.com/asagi4/comfyui-prompt-control)の **PC: Schedule LoRAs** の構文解析・LoRAスケジュール処理を内蔵しています。互換性の基準は導入済みの2.1.2版です。Prompt Control拡張の導入は不要で、導入済みでも外部ノード登録を参照しません。`model`と`clip`を接続し、`text_1`と`text_2`へプロンプト／LoRAスケジュールを書きます。空でない欄を改行で結合し、内蔵処理へそのまま渡します。通常LoRAはComfyUI標準の`LoraLoader`、途中切替は標準のLoRA／Hook／keyframeノードへ展開します。これらを含む新しいComfyUIと`lark>=1.1.9`が必要です。別の利用者向けノードは追加登録しません。
 
-スケジュール適用後の`model`、`clip`に続いて、上段textboxの内容を`loras_text`、上下2段の結合結果を`text`として出力します。同じ文章をLoRAスケジュールとconditioningの両方へ使う場合は、`text`を対応するテキストエンコードノードへ接続してください。このノードだけはComfyUI Prompt Controlが必要ですが、未導入でもeasy-use-animaの他ノードは使用できます。
+スケジュール適用後の`model`、`clip`に続いて、上段textboxの内容を`loras_text`、下段textboxの内容だけを`under_text`として出力します。`under_text`に上段は追加しません。0.17.3から両テキスト出力で`#`を含む行全体を除外します。行途中の`#`も対象で、それ以外の文字・空白・改行は保持します。除外はテキスト出力だけに適用し、LoRAスケジュール処理へ渡す内容は変更しません。0.18.0でもノードID・入力・出力順・rawLinkでのグラフ展開・上下2段を使うスケジュール処理と個別テキスト出力を維持します。依存関係は`pip install -r requirements.txt`で導入できます（portable版は`python_embeded\python.exe -m pip install -r ComfyUI\custom_nodes\comfyui-easy-use-anima\requirements.txt`）。更新後は起動中のPython定義を内蔵スケジューラーへ置き換えるためComfyUI本体の再起動が必要です。ノードの作り直しは不要で、今回JS変更によるブラウザ再読み込みは必要ありません。
 
 ### Negative Wildcard Processor Plus
 
@@ -379,6 +422,12 @@ positiveとnegativeの`STRING`を接続します。positive内で`<!`と`!>`に�
 - `%date`、`%time`、`%seed`、`%steps`、`%cfg`、`%width`、`%height`、`%model`、`%sampler`、`%scheduler`、`%counter`などの変数に対応
 
 Loaderの`model_name`／`vae_name`をSaverの同名入力へ接続します。Samplerの`image`、`steps`、`cfg`、`seed`、`sampler_name`、`scheduler`も接続します。保存したい場合は`width`、`height`、プロンプト文字列も設定または接続してください。
+
+### Anima Prompt Saver (Simple)
+
+0.17.0で追加した別ノードです。`images`を接続し、`positive`・`negative`・`seed`を設定または接続します。ファイル名・保存先・画像形式は従来版と同様です。`width`／`height`は初期値`0`で画像の実寸を記録します。
+
+`model_name`・`vae_name`・`steps`・`cfg`・`sampler_name`・`scheduler`の入力はなく、モデル／VAEの一覧取得やハッシュ計算も行いません。そのため、このノードに残った削除済みモデル／VAEの選択値による入力検証エラーを避けられます。これらの項目は生成パラメータ文字列にも保存しません。PNGのワークフロー情報は保持するため、他ノードのモデル名やサンプラー設定は埋め込んだworkflow内に残る場合があります。従来の **Anima Prompt Saver** も引き続き使用できます。
 
 ### 推奨ワークフロー
 
@@ -437,7 +486,9 @@ EasyKSampler (Full) - Anima
 本プロジェクト全体は **GPL-3.0-only** で配布します。
 
 - [ComfyUI-Easy-Use](https://github.com/yolain/ComfyUI-Easy-Use) — GPL-3.0。Loader／pipe設計とFull sampler連携のベースです。
+- [ComfyUI Impact Pack](https://github.com/ltdrdata/ComfyUI-Impact-Pack) — GPL-3.0。ALL-Fullの内蔵ワイルドカード構文は導入済み8.30版から取り込んでいます。元のライセンス・ソースハッシュ・変更内容は`_vendor_impact/`に保存しています。
 - [ComfyUI Prompt Reader Node](https://github.com/receyuki/comfyui-prompt-reader-node) — MIT、Copyright © 2023 Rhys Yang。Anima Prompt Saverは同プロジェクトの`SD Prompt Saver`をベースにしています。
+- [ComfyUI Prompt Control](https://github.com/asagi4/comfyui-prompt-control) — GPL-3.0（MITではありません）。PC: Schedule LoRAs Plus用に構文解析・LoRAスケジュール処理を内蔵しています。取り込み元・ハッシュ・変更内容は`_vendor_prompt_control/NOTICE`、元のライセンスは`_vendor_prompt_control/LICENSE`に記載しています。
 
 MIT由来部分は著作権表示とライセンス表示を保持したうえでGPLプロジェクトへ組み込んでいます。[LICENSE](LICENSE)と[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)を確認してください。
 
